@@ -46,7 +46,7 @@ function config_image_hook__orangepi-5-max() {
     elif [ "${suite}" == "resolute" ]; then
         # 内核已包含内建 bcmdhd，不安装 dkms / bcmdhd-sdio-dkms 与 panthor 固件包
         # 待补传 armbian-firmware-wifi-ap6275p.deb 后取消下方注释启用
-        DOWNLOAD_URL="https://github.com/sfqr0414/test_action/releases/download/repo"
+        DOWNLOAD_URL="https://github.com/ops0414/perform_actions/releases/download/repo"
         DOWNLOAD_FILES=(
             # "armbian-firmware-wifi-ap6275p.deb"
         )
@@ -67,7 +67,7 @@ function config_image_hook__orangepi-5-max() {
         done
         echo "BOARD=orangepi5max" > "${rootfs}/etc/orangepi-release"
     else
-        DOWNLOAD_URL="https://github.com/sfqr0414/test_action/releases/download/repo"
+        DOWNLOAD_URL="https://github.com/ops0414/perform_actions/releases/download/repo"
         DOWNLOAD_FILES=("armbian-firmware-wifi-ap6275p.deb")
 
         # Ensure /tmp exists inside the rootfs so chroot can access downloaded packages.
