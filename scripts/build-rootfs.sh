@@ -81,8 +81,12 @@ docker_build_prepare() {
     run_script() {
         set -e
         apt-get update -y -qq
+        QEMU_PKG="qemu-user-static"
+        if [ "${UBUNTU_VERSION}" = "26.04" ]; then
+            QEMU_PKG="qemu-user-binfmt"
+        fi
         apt-get install -y --no-install-recommends \
-            debootstrap schroot qemu-user-static binfmt-support util-linux mount \
+            debootstrap schroot "${QEMU_PKG}" binfmt-support util-linux mount \
             procps apt-transport-https ca-certificates git build-essential devscripts \
             debhelper rsync xz-utils curl inotify-tools \
             ubuntu-keyring gnupg
