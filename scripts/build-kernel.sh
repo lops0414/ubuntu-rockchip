@@ -1,10 +1,11 @@
 #!/bin/bash
-set -eE 
+set -eE
 trap 'echo Error: in $0 on line $LINENO' ERR
 
-# Docker init & version parse
-# Docker image name
-DOCKER_IMAGE="ubuntu-kernel-u-boot-build:dynamic"
+# Source owner for GHCR base image and linux-rockchip repository (injected by nightly.yaml)
+SOURCE_OWNER="${SOURCE_OWNER:-sfqr0414}"
+DOCKER_OWNER="${SOURCE_OWNER,,}"
+OVERRIDE_KERNEL_REPO="${KERNEL_REPO:-}"
 
 # Robust path resolution
 SCRIPT_PATH=$(realpath "$0" 2>/dev/null || readlink -f "$0")
@@ -20,7 +21,7 @@ echo "Kernel build root: ${HOST_KERNEL_ROOT}"
 UBUNTU_MIRROR="hub-mirror.c.163.com/library/ubuntu"
 
 # Check SUITE is set
-if [[ -z ${SUITE} ]]; then
+if [[ -z ${SUITE:-} ]]; then
     echo "Error: SUITE is not set (e.g. export SUITE=plucky)"
     exit 1
 fi
@@ -28,7 +29,7 @@ fi
 # Load suite config
 SUITE_CONFIG_FILE="${HOST_KERNEL_ROOT}/config/suites/${SUITE}.sh"
 if [ ! -f "${SUITE_CONFIG_FILE}" ]; then
-    echo "Error: Suite config file not found → ${SUITE_CONFIG_FILE}"
+    echo "Error: Suite config file not found -> ${SUITE_CONFIG_FILE}"
     exit 1
 fi
 # shellcheck source=/dev/null
@@ -36,17 +37,25 @@ source "${SUITE_CONFIG_FILE}"
 
 # Extract Ubuntu version
 UBUNTU_VERSION="${RELEASE_VERSION}"
-# Ensure UBUNTU_VERSION set
 if [ -z "${UBUNTU_VERSION}" ]; then
     echo "Error: RELEASE_VERSION not defined in ${SUITE_CONFIG_FILE} or is empty"
     echo "Please ensure ${SUITE_CONFIG_FILE} defines RELEASE_VERSION, e.g. RELEASE_VERSION=\"25.04\""
     exit 1
 fi
+
+# Resolve unified image and kernel repository from SOURCE_OWNER
+BASE_UBUNTU_IMAGE="ghcr.io/${DOCKER_OWNER}/ubuntu:${UBUNTU_VERSION}"
+DOCKER_IMAGE="ubuntu-kernel-u-boot-build:${DOCKER_OWNER}-${UBUNTU_VERSION}"
+KERNEL_REPO="${OVERRIDE_KERNEL_REPO:-https://github.com/${SOURCE_OWNER}/linux-rockchip.git}"
+
 # Verify core vars
 echo "Core variables:"
 echo "SUITE: ${SUITE}"
 echo "RELEASE_VERSION: ${RELEASE_VERSION}"
 echo "UBUNTU_VERSION: ${UBUNTU_VERSION}"
+echo "SOURCE_OWNER: ${SOURCE_OWNER}"
+echo "BASE_UBUNTU_IMAGE: ${BASE_UBUNTU_IMAGE}"
+echo "KERNEL_REPO: ${KERNEL_REPO}"
 
 # Fix Docker permissions
 fix_docker_permission() {
@@ -65,7 +74,7 @@ fix_docker_permission() {
     if [ -S "${DOCKER_SOCK}" ] && [ ! -w "${DOCKER_SOCK}" ]; then
         echo "Fixing Docker socket permissions..."
         chmod 666 "${DOCKER_SOCK}" || echo "Warning: unable to change ${DOCKER_SOCK} permissions"
-        if [ -n "${SUDO_USER}" ]; then
+        if [ -n "${SUDO_USER:-}" ]; then
             usermod -aG docker "${SUDO_USER}" || true
             newgrp docker &> /dev/null
         fi
@@ -79,12 +88,11 @@ fix_docker_permission() {
     echo "Docker permission check passed"
 }
 
-# Basic checks
 # Check Docker installed
 if ! command -v docker &> /dev/null; then
     echo "Installing Docker..."
     apt-get update && apt-get install -y --no-install-recommends docker.io
-    if [ -n "${SUDO_USER}" ]; then
+    if [ -n "${SUDO_USER:-}" ]; then
         usermod -aG docker "${SUDO_USER}" || true
         newgrp docker &> /dev/null
     fi
@@ -100,11 +108,10 @@ echo "Ubuntu version: ${UBUNTU_VERSION}"
 echo "Kernel branch: ${KERNEL_BRANCH:-undefined}"
 echo "Kernel repository: ${KERNEL_REPO:-undefined}"
 
-# Detect GCC version
 EXPECTED_GCC_VERSION=$(docker run --rm --entrypoint /bin/bash \
     -e DEBIAN_FRONTEND=noninteractive \
     -e DEBCONF_NONINTERACTIVE_SEEN=true \
-    ghcr.io/sfqr0414/ubuntu:"${UBUNTU_VERSION}" -c "
+    "${BASE_UBUNTU_IMAGE}" -c "
     apt-get update -qq >/dev/null && 
     apt-get install -qq --no-install-recommends gcc -y >/dev/null && 
     gcc --version | head -1 | awk '{print \$4}' | sed 's/)//'
@@ -124,7 +131,6 @@ docker_build_prepare(){
     run_script() {
         #!/bin/bash
         set -eE
-        #trap 'echo "environment build error: line $LINENO"; exit 1' ERR
 
         # Install dependencies
         apt-get update && \
@@ -163,7 +169,6 @@ docker_build_prepare(){
         echo "Current PATH: $PATH"
         ls -l /usr/bin/gawk* || true
 
-        # Check gawk executable
         if [ ! -x "/usr/bin/gawk" ]; then
             echo "Error: gawk executable not found or not executable"
             echo "File info:" && stat /usr/bin/gawk || true
@@ -178,9 +183,10 @@ docker_build_prepare(){
 
     docker_build_file() {
         # ARGs (before FROM)
+        ARG DOCKER_OWNER=sfqr0414
         ARG UBUNTU_VERSION=25.04
         # Base image
-        FROM ghcr.io/sfqr0414/ubuntu:${UBUNTU_VERSION}
+        FROM ghcr.io/${DOCKER_OWNER}/ubuntu:${UBUNTU_VERSION}
         # Define container ARGs
         ARG UBUNTU_VERSION
         ARG EXPECTED_GCC_VERSION
@@ -198,14 +204,15 @@ EOF
     }
 
     TEMPLATE_SCRIPT=$(type docker_build_file | extract_body)
-    SUBSTITUTED_SCRIPT=$(type run_script | extract_body) 
+    SUBSTITUTED_SCRIPT=$(type run_script | extract_body)
     FINAL_SCRIPT="${TEMPLATE_SCRIPT//\$\{SUBSTITUTED_SCRIPT\}/$SUBSTITUTED_SCRIPT}"
-    printf '%s' "$FINAL_SCRIPT" > "${TEMP_DOCKERFILE}" 
+    printf '%s' "$FINAL_SCRIPT" > "${TEMP_DOCKERFILE}"
     )
 
     # Run Docker build
     echo "Executing Docker build"
     echo "Passing args:"
+    echo "  --build-arg DOCKER_OWNER=${DOCKER_OWNER}"
     echo "  --build-arg UBUNTU_VERSION=${UBUNTU_VERSION}"
     echo "  --build-arg EXPECTED_GCC_VERSION=${EXPECTED_GCC_VERSION}"
     echo "  Context path: ${HOST_KERNEL_ROOT}"
@@ -213,6 +220,7 @@ EOF
 
     docker build \
         --no-cache \
+        --build-arg DOCKER_OWNER="${DOCKER_OWNER}" \
         --build-arg UBUNTU_VERSION="${UBUNTU_VERSION}" \
         --build-arg EXPECTED_GCC_VERSION="${EXPECTED_GCC_VERSION}" \
         -t "${DOCKER_IMAGE}" \
@@ -224,11 +232,10 @@ EOF
 }
 
 # Build Docker image
-if ! docker images | grep -q "${DOCKER_IMAGE}"; then
+if ! docker image inspect "${DOCKER_IMAGE}" >/dev/null 2>&1; then
     echo "Building Docker image..."
-    # Verify build context
     if [ ! -d "${HOST_KERNEL_ROOT}" ]; then
-        echo "Error: build context path not found → ${HOST_KERNEL_ROOT}"
+        echo "Error: build context path not found -> ${HOST_KERNEL_ROOT}"
         exit 1
     fi
     docker_build_prepare
@@ -239,14 +246,12 @@ fi
 # Container kernel build
 echo "Starting container kernel build"
 
-# Temp script for container build
 CONTAINER_SCRIPT=$(mktemp)
 docker_run_prepare(){
     (
     run_script() {
         #!/bin/bash
         set -eE
-        #trap 'echo "environment build error: line $LINENO"; exit 1' ERR
 
         # Container env debug
         echo "Container environment variables:"
@@ -260,7 +265,6 @@ docker_run_prepare(){
         # Ensure gawk
         echo "Installing gawk in container"
         apt-get install -y --no-install-recommends gawk || { echo "gawk installation failed"; exit 1; }
-        # Check executable presence
         if [ ! -x "/usr/bin/gawk" ]; then
             echo "Error: gawk still not found or not executable after install"
             echo "PATH: $PATH"
@@ -272,8 +276,8 @@ docker_run_prepare(){
         echo "Container gawk path: $(which gawk)"
         echo "Container gawk self-test: $(echo '2+2' | gawk '{print $1}')"
 
-        command -v modinfo || { echo "Error: modinfo (kmod) not installed"; exit 1; }  # added
-        command -v depmod || { echo "Error: depmod (kmod) not installed"; exit 1; }    # added
+        command -v modinfo || { echo "Error: modinfo (kmod) not installed"; exit 1; }
+        command -v depmod || { echo "Error: depmod (kmod) not installed"; exit 1; }
 
         echo "✓ modinfo: $(which modinfo)"
         echo "✓ depmod: $(which depmod)"
@@ -288,17 +292,17 @@ docker_run_prepare(){
 
         if [ -d "linux-rockchip/.git" ]; then
             echo "Source dir exists, pulling updates"
-            git -C linux-rockchip pull --depth=2 || { 
-                echo "Git pull failed, retrying clone"; 
-                rm -rf linux-rockchip; 
+            git -C linux-rockchip pull --depth=2 || {
+                echo "Git pull failed, retrying clone"
+                rm -rf linux-rockchip
             }
         fi
 
         if [ ! -d "linux-rockchip/.git" ]; then
             echo "Source dir missing, cloning repository"
-            git clone --progress -b "${KERNEL_BRANCH}" "${KERNEL_REPO}" linux-rockchip --depth=2 || { 
-                echo "Git clone failed"; 
-                exit 1; 
+            git clone --progress -b "${KERNEL_BRANCH}" "${KERNEL_REPO}" linux-rockchip --depth=2 || {
+                echo "Git clone failed"
+                exit 1
             }
         fi
 
@@ -337,9 +341,9 @@ docker_run_prepare(){
         fakeroot debian/rules clean 2>&1 || { echo "clean step failed"; exit 1; }
 
         echo "Running: fakeroot debian/rules binary-headers binary-rockchip do_mainline_build=true"
-        fakeroot debian/rules binary-headers binary-rockchip do_mainline_build=true MAKEFLAGS="-j$(nproc)" 2>&1 || { 
-            echo "Kernel build failed"; 
-            exit 1; 
+        fakeroot debian/rules binary-headers binary-rockchip do_mainline_build=true MAKEFLAGS="-j$(nproc)" 2>&1 || {
+            echo "Kernel build failed"
+            exit 1
         }
 
         # Print kernel version
@@ -347,7 +351,7 @@ docker_run_prepare(){
         echo "${KERNEL_VER}"
     }
 
-    SUBSTITUTED_SCRIPT=$(type run_script | extract_body) 
+    SUBSTITUTED_SCRIPT=$(type run_script | extract_body)
     FINAL_SCRIPT="${SUBSTITUTED_SCRIPT}"
     printf '%s' "$FINAL_SCRIPT" > "${CONTAINER_SCRIPT}"
     )
@@ -365,9 +369,14 @@ docker_run_prepare(){
         -w /kernel-build \
         "${DOCKER_IMAGE}" \
         /bin/bash /container-script.sh | tee /tmp/kernel-build-container.log
-    
-        # Clean up container script
-        rm -f "${CONTAINER_SCRIPT}"
+    DOCKER_EXIT_CODE=${PIPESTATUS[0]}
+
+    # Clean up container script
+    rm -f "${CONTAINER_SCRIPT}"
+    if [ "${DOCKER_EXIT_CODE}" -ne 0 ]; then
+        echo "Error: container kernel build failed (exit code: ${DOCKER_EXIT_CODE})"
+        exit "${DOCKER_EXIT_CODE}"
+    fi
 }
 
 docker_run_prepare
@@ -384,6 +393,7 @@ fi
 
 # Build summary
 echo -e "\nKernel build finished 🚀"
+echo "│ Source owner:  ${SOURCE_OWNER}"
 echo "│ Ubuntu version:  ${UBUNTU_VERSION}"
 echo "│ GCC build version:  ${EXPECTED_GCC_VERSION}"
 echo "│ Kernel source version:  ${KERNEL_VERSION}"

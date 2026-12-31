@@ -6,6 +6,11 @@ on:
     - cron: "0 0 * * *"
   workflow_dispatch:
     inputs:
+      source_owner:
+        description: 'Docker 镜像与 linux-rockchip 仓库所属用户名（留空默认使用当前仓库所有者）'
+        type: string
+        required: false
+        default: ''
       rebuild_rootfs:
         description: '强制重编 rootfs 并覆盖 Release 缓存'
         type: boolean
@@ -26,6 +31,7 @@ permissions:
   contents: write
 
 env:
+  SOURCE_OWNER: ${{ inputs.source_owner || github.repository_owner }}
   RELEASE_TAG: workflow
   ROOTFS_FILE_PREFIX: ubuntu
   ROOTFS_ARCH: arm64
@@ -203,7 +209,7 @@ jobs:
         run: |
           set -euo pipefail
           cd "${GITHUB_WORKSPACE}"
-          sudo bash ./build.sh \
+          sudo env SOURCE_OWNER="${SOURCE_OWNER}" bash ./build.sh \
             --suite="${{ matrix.suite }}" \
             --flavor="${{ matrix.flavor }}" \
             --rootfs-only 2>&1 | tee build-rootfs.log
@@ -439,7 +445,7 @@ jobs:
         run: |
           set -euo pipefail
           cd "${GITHUB_WORKSPACE}"
-          sudo bash ./build.sh \
+          sudo env SOURCE_OWNER="${SOURCE_OWNER}" bash ./build.sh \
             --board="${{ matrix.board }}" \
             --suite="${{ matrix.suite }}" \
             --flavor="${{ matrix.flavor }}" 2>&1 | tee build-image.log
