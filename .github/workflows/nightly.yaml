@@ -235,15 +235,6 @@ jobs:
           fi
           du -h "$TARGET_FILE"
 
-      - name: Upload rootfs artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: ${{ env.ROOTFS_FILE_PREFIX }}-${{ steps.vars.outputs.suite_version }}-preinstalled-${{ matrix.flavor }}-${{ env.ROOTFS_ARCH }}-rootfs
-          path: ${{ github.workspace }}/build/${{ steps.vars.outputs.rootfs_tar_name }}
-          if-no-files-found: error
-          compression-level: 0
-          overwrite: false
-
       - name: Package rootfs tar.xz to zip
         if: steps.verify_rootfs.outputs.need_build == 'true'
         shell: bash
@@ -373,12 +364,12 @@ jobs:
             echo "hit=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          debs=("${GITHUB_WORKSPACE}/build/"*.deb)
+          debs=("${GITHUB_WORKSPACE}/build/"u-boot-*.deb)
           if [ "$RESTORE_STATUS" = "1" ] && [ "${#debs[@]}" -gt 0 ]; then
-            echo "Restored ${#debs[@]} DEB package(s) from Release"
+            echo "Restored ${#debs[@]} U-Boot DEB package(s) from Release"
             echo "hit=true" >> "$GITHUB_OUTPUT"
           else
-            echo "Remote DEB packages not found or empty"
+            echo "Remote U-Boot DEB packages not found or empty"
             echo "hit=false" >> "$GITHUB_OUTPUT"
           fi
 
@@ -402,17 +393,19 @@ jobs:
           KERNEL_ZIP: ${{ github.workspace }}/build/${{ steps.vars.outputs.kernel_zip_name }}
         run: |
           set -euo pipefail
+          shopt -s nullglob
           rm -f "$KERNEL_ZIP"
           if [ "$REBUILD_KERNEL" = "true" ]; then
             echo "Force rebuild enabled: skipping kernel cache and overwriting Release after build"
             echo "hit=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          if [ "$RESTORE_STATUS" = "1" ] && { [ -d "${GITHUB_WORKSPACE}/build/kernel" ] || [ -d "${GITHUB_WORKSPACE}/build/modules" ]; }; then
-            echo "Restored kernel build cache from Release"
+          kernel_debs=("${GITHUB_WORKSPACE}/build/"linux-*.deb)
+          if [ "$RESTORE_STATUS" = "1" ] && [ "${#kernel_debs[@]}" -gt 0 ]; then
+            echo "Restored ${#kernel_debs[@]} kernel DEB package(s) from Release"
             echo "hit=true" >> "$GITHUB_OUTPUT"
           else
-            echo "Remote kernel build cache not found"
+            echo "Remote kernel DEB packages not found or empty"
             echo "hit=false" >> "$GITHUB_OUTPUT"
           fi
 
@@ -460,9 +453,9 @@ jobs:
           set -euo pipefail
           shopt -s nullglob
           cd "${GITHUB_WORKSPACE}/build"
-          debs=(./*.deb)
+          debs=(./u-boot-*.deb)
           if [ "${#debs[@]}" -eq 0 ]; then
-            echo "No .deb files found, skipping DEB upload"
+            echo "No u-boot-*.deb files found, skipping DEB upload"
             echo "ready=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
@@ -489,17 +482,16 @@ jobs:
           KERNEL_ZIP_NAME: ${{ steps.vars.outputs.kernel_zip_name }}
         run: |
           set -euo pipefail
+          shopt -s nullglob
           cd "${GITHUB_WORKSPACE}/build"
-          targets=()
-          [ -d kernel ] && targets+=(kernel)
-          [ -d modules ] && targets+=(modules)
-          if [ "${#targets[@]}" -eq 0 ]; then
-            echo "No kernel/modules directories found, skipping kernel cache upload"
+          kernel_debs=(./linux-*.deb)
+          if [ "${#kernel_debs[@]}" -eq 0 ]; then
+            echo "No linux-*.deb files found, skipping kernel cache upload"
             echo "ready=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           mkdir -p "${RUNNER_TEMP}/release-zips"
-          zip -1 -yr "${RUNNER_TEMP}/release-zips/${KERNEL_ZIP_NAME}" "${targets[@]}"
+          zip -0 "${RUNNER_TEMP}/release-zips/${KERNEL_ZIP_NAME}" "${kernel_debs[@]}"
           ls -lh "${RUNNER_TEMP}/release-zips/${KERNEL_ZIP_NAME}"
           echo "ready=true" >> "$GITHUB_OUTPUT"
 
@@ -538,7 +530,7 @@ jobs:
             ${{ github.workspace }}/images/*.img
             ${{ github.workspace }}/images/*.xz
           if-no-files-found: error
-          compression-level: 6
+          compression-level: 0
           overwrite: false
 
       - name: Cleanup build artifacts

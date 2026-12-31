@@ -17,7 +17,9 @@ trap '
 # Basic configuration
 HOST_ROOTFS_ROOT=$(cd "$(dirname "$0")/.." && pwd -P)
 TARGET_SERIES="${SERIES:-${SUITE:-plucky}}"
-DOCKER_UBUNTU_VERSION="${DOCKER_UBUNTU_VERSION:-25.04}"
+SOURCE_OWNER="${SOURCE_OWNER:-sfqr0414}"
+DOCKER_OWNER="${SOURCE_OWNER,,}"
+DOCKER_UBUNTU_VERSION="${DOCKER_UBUNTU_VERSION:-${RELEASE_VERSION:-25.04}}"
 UBUNTU_IMAGE_COMMIT="${UBUNTU_IMAGE_COMMIT:-HEAD}"
 DOCKER_IMAGE="ubuntu-image-builder:${TARGET_SERIES}"
 BUILD_DIR="${HOST_ROOTFS_ROOT}/build"
@@ -115,8 +117,9 @@ docker_build_prepare() {
     }
 
     docker_build_file() {
+        ARG DOCKER_OWNER=sfqr0414
         ARG UBUNTU_VERSION=25.04
-        FROM ghcr.io/sfqr0414/ubuntu:${UBUNTU_VERSION}
+        FROM ghcr.io/${DOCKER_OWNER}/ubuntu:${UBUNTU_VERSION}
         ARG UBUNTU_IMAGE_COMMIT=HEAD
         ENV DEBIAN_FRONTEND=noninteractive
         RUN << EOF 
@@ -135,6 +138,7 @@ EOF
         --no-cache \
         --pull \
         --progress=plain \
+        --build-arg DOCKER_OWNER="${DOCKER_OWNER}" \
         --build-arg UBUNTU_VERSION="${DOCKER_UBUNTU_VERSION}" \
         --build-arg UBUNTU_IMAGE_COMMIT="${UBUNTU_IMAGE_COMMIT}" \
         -t "${DOCKER_IMAGE}" \
@@ -439,7 +443,7 @@ docker_run_prepare() {
             -p -C "${BUILD_DIR}/chroot" . \
             --sort=name \
             --xattrs \
-            --exclude={var/lib/apt/lists/*,var/cache/apt/*,var/cache/debconf/*,tmp/*,var/tmp/*,usr/share/doc/*,usr/share/man/*,usr/share/info/*,usr/share/locale/*,var/log/*,swapfile,lost+found} \
+            --exclude={var/lib/apt/lists/*,var/cache/apt/*,var/cache/debconf/*,tmp/*,var/tmp/*,usr/share/locale/*,var/log/*,swapfile,lost+found} \
             | xz -9 -e -T0 --memlimit=80% --block-size=128MiB > "${FINAL_TAR_PATH}"
 
         # Verify artifact

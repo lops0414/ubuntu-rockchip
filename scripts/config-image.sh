@@ -38,20 +38,22 @@ fi
 source "../config/flavors/${FLAVOR}.sh"
 
 if [[ ${LAUNCHPAD} != "Y" ]]; then
-    uboot_package="$(basename "$(find u-boot-"${BOARD}"_*.deb | sort | tail -n1)")"
-    if [ ! -e "$uboot_package" ]; then
+    uboot_candidates=$(compgen -G "u-boot-${BOARD}_*.deb" | sort -V | tail -n1 || true)
+    if [ -z "$uboot_candidates" ] || [ ! -e "$uboot_candidates" ]; then
         echo 'Error: could not find the u-boot package'
         exit 1
     fi
+    uboot_package="$(basename "$uboot_candidates")"
 
     # Find all kernel-related deb packages
     kernel_debs=()
     for pattern in "linux-image-*.deb" "linux-headers-*.deb" "linux-modules-*.deb" "linux-buildinfo-*.deb" "linux-rockchip-headers-*.deb"; do
-        deb_file="$(basename "$(find $pattern | sort | tail -n1)")"
-        if [ ! -e "$deb_file" ]; then
+        deb_candidate=$(compgen -G "$pattern" | sort -V | tail -n1 || true)
+        if [ -z "$deb_candidate" ] || [ ! -e "$deb_candidate" ]; then
             echo "Error: could not find $pattern"
             exit 1
         fi
+        deb_file="$(basename "$deb_candidate")"
         kernel_debs+=("$deb_file")
     done
 fi
@@ -172,7 +174,10 @@ else
         base_name=$(echo "$deb" | sed 's/_.*//')
         deb_files+="/tmp/${base_name}.deb "
     done
-    chroot ${chroot_dir} /bin/bash -c "apt-get -y purge \$(dpkg --list | grep -Ei 'linux-image|linux-headers|linux-modules|linux-rockchip' | awk '{ print \$2 }')"
+    chroot "${chroot_dir}" /bin/bash -c '
+        old_pkgs=$(dpkg --list | grep -Ei "linux-image|linux-headers|linux-modules|linux-rockchip" | awk "{ print \$2 }")
+        [ -n "$old_pkgs" ] && apt-get -y purge $old_pkgs || true
+    '
     chroot "${chroot_dir}" dpkg -i $deb_files || chroot "${chroot_dir}" apt-get -fy install
 
     # Hold kernel packages to prevent upgrades

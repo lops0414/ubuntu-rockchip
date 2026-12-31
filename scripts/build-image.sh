@@ -57,7 +57,7 @@ if [[ -z ${BOARD} ]]; then
 fi
 
 # Create an empty disk image
-img="../images/$(basename "${rootfs}" .rootfs.tar)${KVER}.img"
+img="../images/$(basename "${rootfs}" .rootfs.tar).img"
 size="$(( $(wc -c < "${rootfs}" ) / 1024 / 1024 ))"
 truncate -s "$(( size + 2048 ))M" "${img}"
 
@@ -101,7 +101,7 @@ if [ -z "${img##*server*}" ]; then
     sleep 1
 
     wait_loopdev "${disk}${partition_char}2" 60 || {
-        echo "Failure to create ${disk}${partition_char}1 in time"
+        echo "Failure to create ${disk}${partition_char}2 in time"
         exit 1
     }
 

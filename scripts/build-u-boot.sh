@@ -3,8 +3,9 @@ set -eE
 trap 'echo Error: in $0 on line $LINENO' ERR
 
 # ===================== 第一步：Docker 环境初始化 + 路径解析 =====================
-# 复用内核构建的 Docker 镜像（保证编译环境一致性）
-DOCKER_IMAGE="ubuntu-kernel-u-boot-build:dynamic"
+# 复用内核构建的 Docker 镜像（与 build-kernel.sh 保持一致）
+SOURCE_OWNER="${SOURCE_OWNER:-sfqr0414}"
+DOCKER_OWNER="${SOURCE_OWNER,,}"
 
 # 稳定的路径解析（兼容 WSL/原生 Linux，添加调试输出）
 SCRIPT_PATH=$(realpath "$0" 2>/dev/null || readlink -f "$0")
@@ -50,6 +51,8 @@ if [ -z "${UBUNTU_VERSION}" ]; then
     echo "请检查 ${SUITE_CONFIG_FILE} 中是否有：RELEASE_VERSION=\"25.04\""
     exit 1
 fi
+
+DOCKER_IMAGE="ubuntu-kernel-u-boot-build:${DOCKER_OWNER}-${UBUNTU_VERSION}"
 
 # 调试输出核心变量
 echo "===== U-Boot 核心变量校验 ====="
@@ -102,39 +105,11 @@ if ! command -v docker &> /dev/null; then
 fi
 
 # 修复 Docker 权限
-fix_docker_permission() {
-    echo "===== 检查 Docker 权限 ====="
-    # 兼容无 systemctl 的环境（如 WSL/Docker Desktop）
-    if command -v systemctl &>/dev/null; then
-        if ! systemctl is-active --quiet docker; then
-            echo "启动 Docker 服务..."
-            systemctl start docker || echo "警告：Docker 服务启动失败（可能是 Docker Desktop 环境）"
-            systemctl enable docker || true
-        fi
-    fi
-
-    # 修复 Docker 套接字权限
-    DOCKER_SOCK="/var/run/docker.sock"
-    if [ -S "${DOCKER_SOCK}" ] && [ ! -w "${DOCKER_SOCK}" ]; then
-        echo "修复 Docker 套接字权限..."   
-        chmod 666 "${DOCKER_SOCK}" || echo "警告：无法修改 ${DOCKER_SOCK} 权限"
-        if [ -n "${SUDO_USER}" ]; then
-            usermod -aG docker "${SUDO_USER}" || true
-            newgrp docker &> /dev/null
-        fi
-    fi
-
-    # 验证 Docker 可用性
-    if ! docker info &> /dev/null; then
-        echo "Error: Docker 权限修复失败/未安装，请检查 Docker 环境"
-        exit 1
-    fi
-    echo "Docker 权限检查通过"
-}
+fix_docker_permission
 
 # ===================== 第五步：构建 Docker 镜像（包含 U-Boot 编译依赖） =====================
-# 强制重建检查（默认启用）
-case "${FORCE_REBUILD:-true}" in
+# 强制重建检查（默认复用已有镜像）
+case "${FORCE_REBUILD:-false}" in
     false|False|FALSE|N|n|0)
         echo "===== 跳过强制重建（使用缓存镜像） ====="
         ;;
@@ -144,7 +119,7 @@ case "${FORCE_REBUILD:-true}" in
         ;;
 esac
 
-if ! docker images | grep -q "${DOCKER_IMAGE}"; then
+if ! docker image inspect "${DOCKER_IMAGE}" >/dev/null 2>&1; then
     echo "===== 构建 U-Boot 编译 Docker 镜像 ====="
     # 验证构建上下文路径存在
     if [ ! -d "${HOST_UBOOT_ROOT}" ]; then
@@ -157,10 +132,10 @@ if ! docker images | grep -q "${DOCKER_IMAGE}"; then
     echo "调试：临时 Dockerfile 路径 = ${TEMP_DOCKERFILE}"
     cat > "${TEMP_DOCKERFILE}" << EOF
 # 定义 ARG（必须在 FROM 前）
+ARG DOCKER_OWNER=sfqr0414
 ARG UBUNTU_VERSION=25.04
 # 基础镜像
-# FROM ubuntu:\${UBUNTU_VERSION}
-FROM ghcr.io/sfqr0414/ubuntu:${UBUNTU_VERSION}
+FROM ghcr.io/\${DOCKER_OWNER}/ubuntu:\${UBUNTU_VERSION}
 
 # 定义容器内需要的 ARG
 ARG UBUNTU_VERSION
@@ -224,6 +199,7 @@ EOF
     echo "===== 执行 Docker Build ====="
     docker build \
         --no-cache \
+        --build-arg DOCKER_OWNER="${DOCKER_OWNER}" \
         --build-arg UBUNTU_VERSION="${UBUNTU_VERSION}" \
         -t "${DOCKER_IMAGE}" \
         -f "${TEMP_DOCKERFILE}" \
@@ -329,6 +305,12 @@ docker run --rm -i \
     -w /u-boot-build \
     "${DOCKER_IMAGE}" \
     /bin/bash /container-script.sh | tee /tmp/u-boot-build-container.log
+DOCKER_EXIT_CODE=${PIPESTATUS[0]}
+if [ "${DOCKER_EXIT_CODE}" -ne 0 ]; then
+    rm -f "${CONTAINER_SCRIPT}" /tmp/u-boot-build-container.log
+    echo "Error: 容器内 U-Boot 构建失败 (exit code: ${DOCKER_EXIT_CODE})" >&2
+    exit "${DOCKER_EXIT_CODE}"
+fi
 
 # ===================== 第七步：清理与结果输出 =====================
 # 清理临时文件

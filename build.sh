@@ -1,7 +1,7 @@
 #!/bin/bash
 
-#set -eE 
-#trap 'echo Error: in $0 on line $LINENO' ERR
+set -eE
+trap 'echo Error: in $0 on line $LINENO' ERR
 #exec 2> /dev/tty
 
 cd "$(dirname -- "$(readlink -f -- "$0")")"
@@ -194,15 +194,13 @@ LOG_DIR="build/logs"
 LOG_FILE="$LOG_DIR/build-$(date +"%Y%m%d%H%M%S").log"
 
 # 检查环境变量。如果没有这个变量，说明这是第一次启动，需要开启记录
-if [[ -z "${INSIDE_SCRIPT:-}" && -z "${SCRIPT:-}" ]]; then
+if [[ -z "${INSIDE_SCRIPT:-}" && -z "${SCRIPT:-}" && "${GITHUB_ACTIONS:-}" != "true" ]]; then
     # 只有在完全没有录制环境时，才开启内部录制
     mkdir -p "$LOG_DIR"
     export INSIDE_SCRIPT=1
-    
-    # 用 -q 配合简单的重定向，避开那两行讨厌的 Header
-    # 既然 -q 在你的环境下日志里还有，那我们直接不让 script 写文件，我们自己用 tee 拿
-    exec script -qec "$0 $*" /dev/null | stdbuf -oL tee -a "$LOG_FILE"
-    exit $?
+    set -o pipefail
+    script -qec "$0 $*" /dev/null | stdbuf -oL tee -a "$LOG_FILE"
+    exit "${PIPESTATUS[0]}"
 fi
 
 #mkdir -p build/logs && exec > >(tee "build/logs/build-$(date +"%Y%m%d%H%M%S").log") 2>&1
@@ -245,14 +243,21 @@ fi
 
 # Build the Linux kernel if not found
 if [[ ${LAUNCHPAD} != "Y" ]]; then
-    if [[ ! -e "$(find build/linux-image-*.deb | sort | tail -n1)" || ! -e "$(find build/linux-headers-*.deb | sort | tail -n1)" ]]; then
+    missing_kernel_deb=0
+    for pattern in "build/linux-image-*.deb" "build/linux-headers-*.deb" "build/linux-modules-*.deb" "build/linux-buildinfo-*.deb" "build/linux-rockchip-headers-*.deb"; do
+        if ! compgen -G "${pattern}" > /dev/null; then
+            missing_kernel_deb=1
+            break
+        fi
+    done
+    if [[ ${missing_kernel_deb} -eq 1 ]]; then
         ./scripts/build-kernel.sh
     fi
 fi
 
 # Build U-Boot if not found
 if [[ ${LAUNCHPAD} != "Y" ]]; then
-    if [[ ! -e "$(find build/u-boot-"${BOARD}"_*.deb | sort | tail -n1)" ]]; then
+    if ! compgen -G "build/u-boot-${BOARD}_*.deb" > /dev/null; then
         ./scripts/build-u-boot.sh
     fi
 fi
