@@ -235,6 +235,15 @@ jobs:
           fi
           du -h "$TARGET_FILE"
 
+      - name: Upload rootfs artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.ROOTFS_FILE_PREFIX }}-${{ steps.vars.outputs.suite_version }}-preinstalled-${{ matrix.flavor }}-${{ env.ROOTFS_ARCH }}-rootfs
+          path: ${{ github.workspace }}/build/${{ steps.vars.outputs.rootfs_tar_name }}
+          if-no-files-found: error
+          compression-level: 0
+          overwrite: false
+
       - name: Package rootfs tar.xz to zip
         if: steps.verify_rootfs.outputs.need_build == 'true'
         shell: bash
