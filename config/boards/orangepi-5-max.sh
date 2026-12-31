@@ -7,7 +7,7 @@ export BOARD_CPU="ARM Cortex A76 / A55"
 export UBOOT_PACKAGE="u-boot-radxa-rk3588"
 export UBOOT_RULES_TARGET="orangepi-5-max-rk3588"
 #export COMPATIBLE_SUITES=("jammy" "noble" "oracular" "plucky")
-export COMPATIBLE_SUITES=("plucky")
+export COMPATIBLE_SUITES=("plucky" "resolute")
 export COMPATIBLE_FLAVORS=("server" "desktop")
 
 function config_image_hook__orangepi-5-max() {
@@ -43,11 +43,32 @@ function config_image_hook__orangepi-5-max() {
         # Install wiring orangepi package 
         chroot "${rootfs}" apt-get -y install wiringpi-opi libwiringpi2-opi libwiringpi-opi-dev
         echo "BOARD=orangepi5max" > "${rootfs}/etc/orangepi-release"
+    elif [ "${suite}" == "resolute" ]; then
+        # 内核已包含内建 bcmdhd，不安装 dkms / bcmdhd-sdio-dkms 与 panthor 固件包
+        # 待补传 armbian-firmware-wifi-ap6275p.deb 后取消下方注释启用
+        DOWNLOAD_URL="https://github.com/sfqr0414/test_action/releases/download/repo"
+        DOWNLOAD_FILES=(
+            # "armbian-firmware-wifi-ap6275p.deb"
+        )
+
+        mkdir -p "${rootfs}/tmp"
+        for file in "${DOWNLOAD_FILES[@]}"; do
+            dst="${rootfs}/tmp/${file}"
+            echo "开始下载到: ${dst}"
+            wget -q -L -T 300 -O "${dst}" "${DOWNLOAD_URL}/${file}" || {
+                echo "下载失败：${file}" >&2
+                return 1
+            }
+            if [[ ! -s "${dst}" ]]; then
+                echo "下载失败：${file} 文件为空或不存在（宿主路径：${dst}）" >&2
+                return 1
+            fi
+            chroot "${rootfs}" apt install -y "/tmp/${file}"
+        done
+        echo "BOARD=orangepi5max" > "${rootfs}/etc/orangepi-release"
     else
         DOWNLOAD_URL="https://github.com/sfqr0414/test_action/releases/download/repo"
-        DOWNLOAD_FILES=(#"armbian-firmware-gpu-panthor.deb" \
-                        "armbian-firmware-wifi-ap6275p.deb" \
-                        "bcmdhd-sdio-dkms_101.10.591.52.27-6_all.deb")
+        DOWNLOAD_FILES=("armbian-firmware-wifi-ap6275p.deb")
 
         # Ensure /tmp exists inside the rootfs so chroot can access downloaded packages.
         mkdir -p "${rootfs}/tmp"
@@ -67,7 +88,7 @@ function config_image_hook__orangepi-5-max() {
                 echo "下载失败：${file} 文件为空或不存在（宿主路径：${dst}）" >&2
                 return 1
             fi
-           
+
             chroot "${rootfs}" apt install -y "/tmp/${file}"
         done
     fi
