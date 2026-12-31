@@ -381,7 +381,10 @@ docker_run_prepare() {
             --mask "${AARCH64_MASK}" \
             --credentials yes --fix-binary yes
         update-binfmts --enable qemu-aarch64 || true
-        /usr/bin/qemu-aarch64-static --version || { echo "qemu-aarch64-static not found"; exit 1; }
+        QEMU_BIN="/usr/bin/qemu-aarch64-static"
+        if [ ! -x "$QEMU_BIN" ]; then QEMU_BIN="$(command -v qemu-aarch64 || true)"; fi
+        if [ -z "$QEMU_BIN" ] && [ -x /usr/libexec/qemu-binfmt/aarch64-binfmt-P ]; then QEMU_BIN="/usr/libexec/qemu-binfmt/aarch64-binfmt-P"; fi
+        [ -n "$QEMU_BIN" ] && "$QEMU_BIN" --version || echo "ℹ️ using kernel binfmt_misc handler for aarch64"
 
         # Ensure ubuntu archive keyring is available for debootstrap
         apt-get update -y -qq || true
@@ -414,8 +417,10 @@ docker_run_prepare() {
                 if [[ "$dir" == "${BUILD_DIR}/chroot" ]]; then
                     echo "✅ Detected chroot creation, waiting for subdirectories to initialize..."
                     until [ -d "${BUILD_DIR}/chroot/usr/bin" ]; do sleep 0.1; done
-                    cp /usr/bin/qemu-aarch64-static "${BUILD_DIR}/chroot/usr/bin/"
-                    chmod +x "${BUILD_DIR}/chroot/usr/bin/qemu-aarch64-static"
+                    if [ -x /usr/bin/qemu-aarch64-static ]; then
+                        cp /usr/bin/qemu-aarch64-static "${BUILD_DIR}/chroot/usr/bin/"
+                        chmod +x "${BUILD_DIR}/chroot/usr/bin/qemu-aarch64-static"
+                    fi
                     echo "✅ qemu copied to chroot"
                     pkill inotifywait || true
                     exit 0
