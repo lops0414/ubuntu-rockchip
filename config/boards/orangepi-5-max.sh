@@ -67,7 +67,7 @@ function config_image_hook__orangepi-5-max() {
         done
         echo "BOARD=orangepi5max" > "${rootfs}/etc/orangepi-release"
     else
-        DOWNLOAD_URL="https://github.com/ops0414/perform_actions/releases/download/repo"
+        DOWNLOAD_URL="https://github.com/lops0414/perform_actions/releases/download/repo"
         DOWNLOAD_FILES=("armbian-firmware-wifi-ap6275p.deb")
 
         # Ensure /tmp exists inside the rootfs so chroot can access downloaded packages.

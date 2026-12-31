@@ -81,8 +81,9 @@ docker_build_prepare() {
     run_script() {
         set -e
         apt-get update -y -qq
-        QEMU_PKG="qemu-user-static"
-        if [ "${UBUNTU_VERSION}" = "26.04" ]; then
+        if apt-cache policy qemu-user-static 2>/dev/null | grep -q "Candidate:.*[0-9]"; then
+            QEMU_PKG="qemu-user-static"
+        else
             QEMU_PKG="qemu-user-binfmt"
         fi
         apt-get install -y --no-install-recommends \
