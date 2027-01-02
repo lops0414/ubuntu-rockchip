@@ -56,6 +56,8 @@ desktop:
       - name: "language-pack-en"
       - name: "language-pack-gnome-en"
     extra-snaps:
+      - name: snapd
+      - name: core
       - name: bare
       - name: core22
       - name: core24
