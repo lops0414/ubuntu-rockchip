@@ -41,7 +41,7 @@ env:
 
 jobs:
   config:
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-24.04
     name: Create matrix
     outputs:
       build_matrix: ${{ steps.build.outputs.build_matrix }}
@@ -111,7 +111,7 @@ jobs:
           fi
 
   rootfs:
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-24.04
     name: Build rootfs (${{ matrix.suite }}-${{ matrix.flavor }})
     needs: [config]
     if: ${{ needs.config.outputs.rootfs_matrix != '{"include":[]}' }}
@@ -201,13 +201,14 @@ jobs:
             build-essential gcc-aarch64-linux-gnu bison \
             qemu-user-static qemu-system-arm qemu-efi u-boot-tools binfmt-support \
             debootstrap flex libssl-dev bc rsync kmod cpio xz-utils fakeroot parted \
-            udev dosfstools uuid-runtime git-lfs device-tree-compiler python2 python3 \
+            udev dosfstools uuid-runtime git-lfs device-tree-compiler python3 \
             python-is-python3 fdisk debhelper python3-pyelftools python3-setuptools \
-            python3-distutils python3-pkg-resources swig libfdt-dev libpython3-dev \
-            dctrl-tools opencl-c-headers ocl-icd-opencl-dev dmraid libgpgme11-dev \
+            python3-pkg-resources swig libfdt-dev libpython3-dev \
+            dctrl-tools opencl-c-headers ocl-icd-opencl-dev dmraid libgpgme-dev \
             live-build ubuntu-keyring
-          sudo update-binfmts --enable qemu-aarch64
-          update-binfmts --display qemu-aarch64
+          sudo update-binfmts --disable qemu-aarch64 || true
+          sudo docker run --privileged --rm tonistiigi/binfmt --install arm64
+          cat /proc/sys/fs/binfmt_misc/qemu-aarch64
 
       - name: Prepare scripts and directories
         if: steps.verify_rootfs.outputs.need_build == 'true'
@@ -290,7 +291,7 @@ jobs:
           df -h
 
   build:
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-24.04
     name: Build image (${{ matrix.board }}-${{ matrix.suite }}-${{ matrix.flavor }})
     needs: [rootfs, config]
     if: ${{ needs.config.outputs.build_matrix != '{"include":[]}' }}
@@ -446,7 +447,9 @@ jobs:
             qemu-user-static binfmt-support debootstrap \
             fdisk parted dosfstools uuid-runtime rsync kmod \
             gcc-aarch64-linux-gnu
-          sudo update-binfmts --enable qemu-aarch64
+          sudo update-binfmts --disable qemu-aarch64 || true
+          sudo docker run --privileged --rm tonistiigi/binfmt --install arm64
+          cat /proc/sys/fs/binfmt_misc/qemu-aarch64
 
       - name: Prepare scripts and directories
         shell: bash
