@@ -450,10 +450,11 @@ docker_run_prepare() {
 
         echo "📦 Packaging rootfs (Release: ${RELEASE_VERSION}, Flavor: ${FLAVOR})..."
         tar -cf - \
-            -p -C "${BUILD_DIR}/chroot" . \
+            -p \
             --sort=name \
             --xattrs \
             --exclude={var/lib/apt/lists/*,var/cache/apt/*,var/cache/debconf/*,tmp/*,var/tmp/*,usr/share/locale/*,var/log/*,swapfile,lost+found} \
+            -C "${BUILD_DIR}/chroot" . \
             | xz -9 -e -T0 --memlimit=80% --block-size=128MiB > "${FINAL_TAR_PATH}"
 
         # Verify artifact
