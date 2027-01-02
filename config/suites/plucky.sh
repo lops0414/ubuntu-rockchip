@@ -10,3 +10,6 @@ export KERNEL_BRANCH="armbian-import"
 export KERNEL_FLAVOR="rockchip"
 
 #export EXTRA_PPAS="jjriek/rockchip"
+
+# Set to "true" to explicitly skip this suite in CI (default: false)
+export SKIP_BUILD="true"

@@ -65,6 +65,16 @@ jobs:
             set -u
             board_name="$(basename "${file%.sh}")"
             for suite in "${COMPATIBLE_SUITES[@]}"; do
+              suite_file="config/suites/${suite}.sh"
+              if [ ! -f "${suite_file}" ]; then
+                echo "Skipping missing suite: ${suite} (board: ${board_name})"
+                continue
+              fi
+              skip_build="$(set +u; SKIP_BUILD="false"; source "${suite_file}" >/dev/null || exit 1; echo "${SKIP_BUILD:-false}")"
+              if [ "${skip_build}" = "true" ]; then
+                echo "Skipping image build for ${board_name}-${suite} (SKIP_BUILD=true)"
+                continue
+              fi
               for flavor in "${COMPATIBLE_FLAVORS[@]}"; do
                 build_matrix+="{\"board\":\"${board_name}\",\"suite\":\"${suite}\",\"flavor\":\"${flavor}\"},"
               done
@@ -84,8 +94,14 @@ jobs:
           shopt -s nullglob
           rootfs_matrix=""
           for suite in config/suites/*.sh; do
+            suite_name="$(basename "${suite%.sh}")"
+            skip_build="$(set +u; SKIP_BUILD="false"; source "${suite}" >/dev/null || exit 1; echo "${SKIP_BUILD:-false}")"
+            if [ "${skip_build}" = "true" ]; then
+              echo "Skipping rootfs for suite: ${suite_name} (SKIP_BUILD=true)"
+              continue
+            fi
             for flavor in config/flavors/*.sh; do
-              rootfs_matrix+="{\"suite\":\"$(basename "${suite%.sh}")\",\"flavor\":\"$(basename "${flavor%.sh}")\"},"
+              rootfs_matrix+="{\"suite\":\"${suite_name}\",\"flavor\":\"$(basename "${flavor%.sh}")\"},"
             done
           done
           if [ -z "$rootfs_matrix" ]; then
