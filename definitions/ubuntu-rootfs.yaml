@@ -61,6 +61,8 @@ desktop:
       - name: bare
       - name: core22
       - name: core24
+      - name: core26
+      - name: gnome-core26
       - name: gnome-42-2204
       - name: gnome-46-2404
       - name: mesa-2404
@@ -101,3 +103,6 @@ server:
       - name: "initramfs-tools"
       - name: "cloud-init"
       - name: "openssh-server"
+    extra-snaps:
+      - name: snapd
+      - name: core
